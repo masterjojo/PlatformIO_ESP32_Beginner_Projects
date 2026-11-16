@@ -7,6 +7,7 @@
 // #include <Adafruit_SSD1306.h>
 #include <Audio.h>
 #include <buffers.hpp>
+#include <driver/i2s.h>
 
 // screen pins
 // #define SCREEN_SCL_PIN    22 // serial clock
@@ -36,6 +37,7 @@
 
 
 Audio speaker;
+File audioFile;
 
 // Adafruit_SSD1306 screen = Adafruit_SSD1306(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 
@@ -64,8 +66,6 @@ int volume = 5;
 //   if (pressedButton != NO_BUTTON) delay(20);
 //   return pressedButton;
 // }
-void audio_info(const char *info) { Serial.println(info); }
-void audio_error(const char *info) { Serial.println(info); }
 
 void setup() {
   Serial.begin(115200);
@@ -90,22 +90,42 @@ void setup() {
     Serial.println("SD mount failed");
     return;
   }
-  Serial.println("SD mounted");
 
-  speaker.setPinout(AMP_BCL_PIN, AMP_LRC_PIN, AMP_DIN_PIN);
-  speaker.setVolume(volume); // 0...21
-  speaker.forceMono(true);
-  if (!speaker.connecttoFS(SD, "/test.mp3")) {
+  audioFile = SD.open("/test.wav");
+  if (!audioFile) {
     Serial.println("Failed to open file");
     return;
   }
-  Serial.printf("isRunning: %d\n", speaker.isRunning());
+  speaker.setVolume(volume); // 0...21
+
+  // Skip the 44-byte WAV header (standard PCM WAV)
+  audioFile.seek(44);
+
+  i2s_config_t i2s_config = {
+    .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),
+    .sample_rate = 44100,
+    .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
+    .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT,
+    .communication_format = I2S_COMM_FORMAT_STAND_I2S,
+    .intr_alloc_flags = 0,
+    .dma_buf_count = 8,
+    .dma_buf_len = 64
+  };
+
+  i2s_pin_config_t pin_config = {
+    .bck_io_num = AMP_BCL_PIN,
+    .ws_io_num = AMP_LRC_PIN,
+    .data_out_num = AMP_DIN_PIN,
+    .data_in_num = I2S_PIN_NO_CHANGE
+  };
+
+  i2s_driver_install(I2S_NUM_0, &i2s_config, 0, NULL);
+  i2s_set_pin(I2S_NUM_0, &pin_config);
+
   Serial.println("Playing...");
-  Serial.printf("Heap after connect: %d\n", ESP.getFreeHeap());
 }
 
 void loop() {
   // ButtonPress pressedButton = getPressedButton();
   speaker.loop();
-  
 }
